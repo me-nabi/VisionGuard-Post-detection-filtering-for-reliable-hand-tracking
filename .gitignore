@@ -1,0 +1,12 @@
+# Secrets
+.env
+
+# Downloaded dataset (large, reproducible via download_data.py)
+data/
+
+# Python
+__pycache__/
+*.pyc
+
+# Large regenerable outputs (results.json, report.md, and sample frames stay tracked)
+outputs/videos/
