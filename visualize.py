@@ -12,6 +12,8 @@ Usage:
 
 import argparse
 import os
+import shutil
+import subprocess
 import sys
 import time
 
@@ -33,6 +35,9 @@ FRAMES_OUT_DIR = os.path.join(BASE_DIR, "outputs", "frames")
 
 MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = 2
+
+FFMPEG_CRF = 23
+FFMPEG_PRESET = "fast"
 
 # ── Drawing style (BGR, since we draw with cv2) ────────────────────────────
 RED = (0, 0, 255)          # raw detector output
@@ -115,6 +120,55 @@ def ensure_video(session_id):
     download_with_retry(client, bucket, f"{session_id}/video_left.mp4", video_path)
     print("Download complete.")
     return video_path
+
+
+# ── H.264 output (OpenCV's mp4v isn't browser/st.video-playable) ───────────
+
+def find_ffmpeg():
+    """
+    Locate an ffmpeg binary: prefer one on PATH, else fall back to the
+    static binary bundled by the optional imageio-ffmpeg package (a pip
+    install, no sudo/system package manager needed) — ffmpeg isn't always
+    present on the host but that package can still provide a real binary.
+    """
+    path = shutil.which("ffmpeg")
+    if path:
+        return path
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def encode_h264(ffmpeg_path, input_path, output_path):
+    """Re-encode input_path to H.264 (browser/st.video-compatible) at output_path."""
+    result = subprocess.run(
+        [
+            ffmpeg_path, "-y", "-i", input_path,
+            "-vcodec", "libx264", "-crf", str(FFMPEG_CRF), "-preset", FFMPEG_PRESET,
+            "-movflags", "+faststart", output_path,
+        ],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"ffmpeg re-encode failed:\n{result.stderr[-2000:]}")
+
+
+def open_writer_no_ffmpeg(path, fps, size):
+    """
+    No ffmpeg available: try OpenCV's avc1 (H.264) fourcc directly so the
+    output might still be browser-playable, falling back to mp4v if the
+    local OpenCV/ffmpeg build can't actually encode H.264 (e.g. no hardware
+    encoder) — in that case browser playback is not guaranteed.
+    """
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"avc1"), fps, size)
+    if writer.isOpened():
+        return writer
+
+    print("  ! avc1 codec not supported by this OpenCV/ffmpeg build — falling back "
+          "to mp4v. Browser playback may not work; install ffmpeg to fix this.")
+    return cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
 
 
 # ── Data prep ────────────────────────────────────────────────────────────────
@@ -271,8 +325,20 @@ def main():
     frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
     out_video_path = os.path.join(VIDEO_OUT_DIR, f"{args.session_id}_annotated.mp4")
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(out_video_path, fourcc, fps, (width, height))
+
+    ffmpeg_path = find_ffmpeg()
+    if ffmpeg_path:
+        # Write with OpenCV's always-available mp4v codec to a throwaway file,
+        # then re-encode to H.264 with ffmpeg. Smallest output, full browser
+        # support, and doesn't depend on OpenCV's own (often missing) H.264
+        # encoder.
+        raw_write_path = os.path.join(VIDEO_OUT_DIR, f"{args.session_id}_annotated.raw.mp4")
+        writer = cv2.VideoWriter(raw_write_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+    else:
+        print("  ! ffmpeg not found (checked PATH and imageio-ffmpeg) — "
+              "install ffmpeg for reliable browser-compatible output.")
+        raw_write_path = out_video_path
+        writer = open_writer_no_ffmpeg(out_video_path, fps, (width, height))
 
     frame_idx = 0
     with tqdm(total=frame_count, desc="Annotating frames", unit="frame") as pbar:
@@ -303,6 +369,11 @@ def main():
 
     cap.release()
     writer.release()
+
+    if ffmpeg_path:
+        print("Re-encoding to H.264 with ffmpeg...")
+        encode_h264(ffmpeg_path, raw_write_path, out_video_path)
+        os.remove(raw_write_path)
 
     sample_png_path = os.path.join(FRAMES_OUT_DIR, f"{args.session_id}_samples.png")
     build_sample_panel(samples, sample_png_path)

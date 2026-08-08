@@ -57,18 +57,14 @@ visionguard/
 ├── tracker.py             # Track building + temporal filters: flicker, jump, static
 ├── pipeline.py            # Pipeline class — runs the full 6-stage filter chain
 ├── run_all.py             # Batch-runs all 39 sessions, saves outputs/results.json
+├── evaluate.py            # Per-stage evaluation report for a single session
 ├── visualize.py           # Renders an annotated video + sample-frame comparison PNG
 ├── download_data.py       # Downloads session JSON files from R2 (resumable)
-├── test_filters.py        # Spot-check tests for the geometric filters
-├── explore.py             # Data-exploration script — source of config.py's calibration numbers
-├── run_pipeline.py        # Original single-session prototype (superseded by pipeline.py)
-├── main.py                # Placeholder, currently unused
-├── utils.py               # Placeholder, currently unused
-├── evaluate.py            # Placeholder for future per-stage evaluation tooling
+├── app.py                 # Streamlit dashboard (Overview, Explorer, Pipeline, Compare)
 ├── requirements.txt       # Pinned package versions
+├── .streamlit/            # Dashboard theme config
 ├── .env                   # R2 credentials (gitignored, not committed)
 ├── data/                  # 39 downloaded session folders (gitignored)
-├── notebooks/             # Scratch space (empty)
 └── outputs/
     ├── results.json       # Per-session pipeline metrics for all 39 sessions
     ├── report.md          # Full write-up: results, findings, limitations
